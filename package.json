@@ -15,24 +15,24 @@
     "cdk:synth": "cdk synth"
   },
   "devDependencies": {
-    "@types/aws-lambda": "^8.10.145",
-    "@types/node": "^20.11.0",
-    "aws-cdk": "^2.170.0",
-    "aws-cdk-lib": "^2.170.0",
-    "constructs": "^10.4.2",
-    "esbuild": "^0.24.0",
-    "eslint": "^8.57.0",
-    "typescript": "^5.7.0",
-    "vitest": "^2.1.0",
-    "@typescript-eslint/eslint-plugin": "^8.31.1",
-    "@typescript-eslint/parser": "^8.31.1",
-    "ts-node": "^10.9.2"
+    "@types/aws-lambda": "^8.10.164",
+    "@types/node": "^26.6.11",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "aws-cdk": "^2.1149.0",
+    "aws-cdk-lib": "^2.278.0",
+    "constructs": "^10.8.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@aws-sdk/client-ec2": "^3.700.0",
-    "@aws-sdk/client-ssm": "^3.700.0"
+    "@aws-sdk/client-ec2": "^3.1183.0",
+    "@aws-sdk/client-ssm": "^3.1183.0"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=26.0.0"
   }
 }
