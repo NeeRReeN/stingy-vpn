@@ -1,17 +1,8 @@
 ---
-agent: "agent"
+name: create-github-issues-feature-from-implementation-plan
 description: "Create GitHub Issues from implementation plan phases using feature_request.yml or chore_request.yml templates."
-tools:
-  [
-    "search/codebase",
-    "search",
-    "github",
-    "create_issue",
-    "search_issues",
-    "update_issue",
-  ]
+disable-model-invocation: true
 ---
-
 # Create GitHub Issue from Implementation Plan
 
 Create GitHub Issues for the implementation plan at `${file}`.

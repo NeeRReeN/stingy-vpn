@@ -1,17 +1,8 @@
 ---
-agent: "agent"
+name: create-github-issues-for-unmet-specification-requirements
 description: "Create GitHub Issues for unimplemented requirements from specification files using feature_request.yml template."
-tools:
-  [
-    "search/codebase",
-    "search",
-    "github",
-    "create_issue",
-    "search_issues",
-    "update_issue",
-  ]
+disable-model-invocation: true
 ---
-
 # Create GitHub Issues for Unmet Specification Requirements
 
 Create GitHub Issues for unimplemented requirements in the specification at `${file}`.
