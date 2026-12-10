@@ -42,7 +42,7 @@ export class RecoveryLambdaConstruct extends Construct {
     this.function = new lambdaNodejs.NodejsFunction(this, "Function", {
       entry: "src/lambda/recovery/index.ts",
       handler: "handler",
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_26_X,
       architecture: lambda.Architecture.ARM_64,
       timeout: cdk.Duration.minutes(7),
       memorySize: 256,

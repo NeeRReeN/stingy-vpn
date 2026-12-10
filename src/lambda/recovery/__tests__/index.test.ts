@@ -5,16 +5,16 @@ const mockEc2Send = vi.fn();
 const mockSsmSend = vi.fn();
 
 vi.mock("@aws-sdk/client-ec2", () => ({
-  EC2Client: vi.fn(() => ({ send: mockEc2Send })),
-  RunInstancesCommand: vi.fn((input: unknown) => ({ input })),
-  DescribeInstancesCommand: vi.fn((input: unknown) => ({ input })),
+  EC2Client: vi.fn(function () { return { send: mockEc2Send }; }),
+  RunInstancesCommand: vi.fn(function (input: unknown) { return { input }; }),
+  DescribeInstancesCommand: vi.fn(function (input: unknown) { return { input }; }),
 }));
 
 vi.mock("@aws-sdk/client-ssm", () => ({
-  SSMClient: vi.fn(() => ({ send: mockSsmSend })),
-  GetParameterCommand: vi.fn((input: unknown) => ({ input })),
-  PutParameterCommand: vi.fn((input: unknown) => ({ input })),
-  DeleteParameterCommand: vi.fn((input: unknown) => ({ input })),
+  SSMClient: vi.fn(function () { return { send: mockSsmSend }; }),
+  GetParameterCommand: vi.fn(function (input: unknown) { return { input }; }),
+  PutParameterCommand: vi.fn(function (input: unknown) { return { input }; }),
+  DeleteParameterCommand: vi.fn(function (input: unknown) { return { input }; }),
 }));
 
 // Set env vars before module load

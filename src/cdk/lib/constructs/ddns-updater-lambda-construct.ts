@@ -38,7 +38,7 @@ export class DdnsUpdaterLambdaConstruct extends Construct {
     this.function = new lambdaNodejs.NodejsFunction(this, "Function", {
       entry: "src/lambda/ddns-updater/index.ts",
       handler: "handler",
-      runtime: lambda.Runtime.NODEJS_20_X,
+      runtime: lambda.Runtime.NODEJS_26_X,
       architecture: lambda.Architecture.ARM_64,
       timeout: cdk.Duration.minutes(2),
       memorySize: 128,

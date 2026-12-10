@@ -43,9 +43,7 @@ stingy-vpn/
 ├── docs/
 │   └── architecture.drawio     # Architecture diagram
 ├── .github/
-│   ├── copilot-instructions.md # Concise instructions for GitHub Copilot
-│   └── instructions/           # Development best practices
-│       └── typescript.instructions.md
+│   └── copilot-instructions.md # Concise instructions for GitHub Copilot
 ├── src/
 │   ├── cdk/                    # AWS CDK stacks
 │   │   └── AGENTS.md           # → CDK development guide
