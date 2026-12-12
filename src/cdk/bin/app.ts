@@ -11,13 +11,9 @@ const app = new cdk.App();
 // Get configuration from context or environment
 const environment = (app.node.tryGetContext("environment") ??
   "dev") as Environment;
-const cloudflareZoneId =
-  app.node.tryGetContext("cloudflareZoneId") ??
-  process.env.CLOUDFLARE_ZONE_ID ??
-  "";
-const cloudflareRecordId =
-  app.node.tryGetContext("cloudflareRecordId") ??
-  process.env.CLOUDFLARE_RECORD_ID ??
+const duckdnsDomain =
+  app.node.tryGetContext("duckdnsDomain") ??
+  process.env.DUCKDNS_DOMAIN ??
   "";
 const sshAllowCidr =
   (app.node.tryGetContext("sshAllowCidr") as string | undefined) ??
@@ -25,18 +21,17 @@ const sshAllowCidr =
   undefined;
 
 // Validate required configuration
-if (!cloudflareZoneId || !cloudflareRecordId) {
-  console.warn(
-    "Warning: Cloudflare configuration not provided. " +
-      "Set cloudflareZoneId and cloudflareRecordId via context or environment variables.",
+if (typeof duckdnsDomain !== "string" ||
+    !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(duckdnsDomain)) {
+  throw new Error(
+    "Set duckdnsDomain via context or DUCKDNS_DOMAIN to a single DuckDNS subdomain label.",
   );
 }
 
 // Create the stack
 new StingyVpnStack(app, `StingyVpnStack-${environment}`, {
   environment,
-  cloudflareZoneId,
-  cloudflareRecordId,
+  duckdnsDomain,
   sshAllowCidr,
   env: {
     account: process.env.CDK_DEFAULT_ACCOUNT,

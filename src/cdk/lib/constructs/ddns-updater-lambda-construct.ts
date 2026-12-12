@@ -12,15 +12,13 @@ export interface DdnsUpdaterLambdaConstructProps {
   readonly environment: Environment;
   /** Parameter Store prefix */
   readonly parameterStorePrefix: string;
-  /** Cloudflare Zone ID */
-  readonly cloudflareZoneId: string;
-  /** Cloudflare DNS Record ID */
-  readonly cloudflareRecordId: string;
+  /** DuckDNS subdomain label (without .duckdns.org) */
+  readonly duckdnsDomain: string;
 }
 
 /**
  * DDNS Updater Lambda Construct
- * Updates Cloudflare DNS record with the new EC2 public IP
+ * Updates DuckDNS record with the new EC2 public IP
  */
 export class DdnsUpdaterLambdaConstruct extends Construct {
   public readonly function: lambda.Function;
@@ -44,8 +42,7 @@ export class DdnsUpdaterLambdaConstruct extends Construct {
       memorySize: 128,
       environment: {
         PARAMETER_STORE_PREFIX: props.parameterStorePrefix,
-        CLOUDFLARE_ZONE_ID: props.cloudflareZoneId,
-        CLOUDFLARE_RECORD_ID: props.cloudflareRecordId,
+        DUCKDNS_DOMAIN: props.duckdnsDomain,
         LOG_LEVEL: logLevel,
       },
       bundling: {
@@ -58,13 +55,13 @@ export class DdnsUpdaterLambdaConstruct extends Construct {
     // Grant Parameter Store permissions
     const stack = cdk.Stack.of(this);
     const instanceIdParameterArn = `arn:aws:ssm:${stack.region}:${stack.account}:parameter${props.parameterStorePrefix}/instance-id`;
-    const cloudflareTokenParameterArn = `arn:aws:ssm:${stack.region}:${stack.account}:parameter${props.parameterStorePrefix}/cloudflare-token`;
+    const duckdnsTokenParameterArn = `arn:aws:ssm:${stack.region}:${stack.account}:parameter${props.parameterStorePrefix}/duckdns-token`;
 
     this.function.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
         actions: ["ssm:GetParameter", "ssm:GetParameters"],
-        resources: [instanceIdParameterArn, cloudflareTokenParameterArn],
+        resources: [instanceIdParameterArn, duckdnsTokenParameterArn],
       }),
     );
 

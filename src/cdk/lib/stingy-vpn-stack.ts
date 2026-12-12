@@ -27,10 +27,8 @@ export interface StingyVpnStackProps extends cdk.StackProps {
   readonly vpcCidr?: string;
   /** WireGuard port (default: 51820) */
   readonly wireguardPort?: number;
-  /** Cloudflare Zone ID */
-  readonly cloudflareZoneId: string;
-  /** Cloudflare DNS Record ID */
-  readonly cloudflareRecordId: string;
+  /** DuckDNS subdomain label (without .duckdns.org) */
+  readonly duckdnsDomain: string;
   /** CIDR to allow SSH from (only used in dev, e.g. "203.0.113.0/32") */
   readonly sshAllowCidr?: string;
 }
@@ -56,8 +54,7 @@ export class StingyVpnStack extends cdk.Stack {
       ),
       vpcCidr = DEFAULT_CONFIG.vpcCidr,
       wireguardPort = DEFAULT_CONFIG.wireguardPort,
-      cloudflareZoneId,
-      cloudflareRecordId,
+      duckdnsDomain,
       sshAllowCidr,
     } = props;
 
@@ -203,8 +200,7 @@ export class StingyVpnStack extends cdk.Stack {
       {
         environment,
         parameterStorePrefix,
-        cloudflareZoneId,
-        cloudflareRecordId,
+        duckdnsDomain,
       },
     );
     this.ddnsUpdaterFunction = ddnsUpdaterLambda.function;

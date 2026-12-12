@@ -18,7 +18,7 @@ src/cdk/
 │       ├── index.ts                    # Re-exports all constructs
 │       ├── vpc-construct.ts            # VPC and security groups
 │       ├── recovery-lambda-construct.ts    # Spot interruption recovery Lambda
-│       └── ddns-updater-lambda-construct.ts # Cloudflare DDNS updater Lambda
+│       └── ddns-updater-lambda-construct.ts # DuckDNS updater Lambda
 └── types.ts                            # Shared types (Environment)
 ```
 
@@ -30,7 +30,7 @@ src/cdk/
 | --------------------- | ------------------------------------------- |
 | EC2 Spot Instance     | WireGuard server                            |
 | Lambda (Recovery)     | Recovery handling during spot interruption  |
-| Lambda (DDNS Updater) | Cloudflare DNS record updates               |
+| Lambda (DDNS Updater) | DuckDNS record updates                      |
 | Parameter Store       | Configuration, secrets, instance ID storage |
 | EventBridge           | Spot interruption event detection           |
 | IAM Roles             | Lambda execution permissions                |
@@ -42,7 +42,7 @@ src/cdk/
 3. Request a new spot instance
 4. WireGuard configuration is retrieved from Parameter Store via UserData script
 5. Update instance ID in Parameter Store
-6. DDNS Updater Lambda updates Cloudflare DNS
+6. EventBridge invokes the DDNS updater on the running event; it updates DuckDNS if the instance ID is already registered
 
 ## Coding Conventions
 

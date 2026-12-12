@@ -20,8 +20,7 @@ vi.stubGlobal("fetch", mockFetch);
 
 const TEST_ENV = {
   PARAMETER_STORE_PREFIX: "/stingy-vpn/test",
-  CLOUDFLARE_ZONE_ID: "zone-123",
-  CLOUDFLARE_RECORD_ID: "record-456",
+  DUCKDNS_DOMAIN: "vpn-test",
   LOG_LEVEL: "error",
 };
 
@@ -122,27 +121,14 @@ describe("DDNS Updater Lambda Handler", () => {
       ],
     });
 
-    // GetParameter: cloudflare-token (called inside updateCloudflareRecord)
+    // GetParameter: duckdns-token
     mockSsmSend.mockResolvedValueOnce({
-      Parameter: { Value: "cf-api-token" },
+      Parameter: { Value: "duckdns-token" },
     });
 
-    // Cloudflare API response
     mockFetch.mockResolvedValueOnce({
       ok: true,
-      json: async () => ({
-        success: true,
-        errors: [],
-        messages: [],
-        result: {
-          id: "record-456",
-          type: "A",
-          name: "vpn.example.com",
-          content: publicIp,
-          ttl: 1,
-          proxied: false,
-        },
-      }),
+      text: async () => "OK\n",
     });
 
     const handler = await importHandler();
@@ -152,18 +138,21 @@ describe("DDNS Updater Lambda Handler", () => {
     expect(mockEc2Send).toHaveBeenCalledTimes(1);
     expect(mockFetch).toHaveBeenCalledTimes(1);
 
-    // Verify Cloudflare API call
-    const fetchCall = mockFetch.mock.calls[0];
-    expect(fetchCall[0]).toContain("api.cloudflare.com");
-    expect(fetchCall[0]).toContain("zone-123");
-    expect(fetchCall[0]).toContain("record-456");
-    expect(fetchCall[1].method).toBe("PATCH");
-    expect(JSON.parse(fetchCall[1].body as string)).toEqual({
-      content: publicIp,
+    expect(mockSsmSend.mock.calls[1][0].input).toEqual({
+      Name: "/stingy-vpn/test/duckdns-token",
+      WithDecryption: true,
     });
+    const url = mockFetch.mock.calls[0][0] as URL;
+    expect(url.origin + url.pathname).toBe("https://www.duckdns.org/update");
+    expect(url.searchParams.get("domains")).toBe("vpn-test");
+    expect(url.searchParams.get("token")).toBe("duckdns-token");
+    expect(url.searchParams.get("ip")).toBe(publicIp);
   });
 
-  it("should throw when Cloudflare API returns error status", async () => {
+  it.each([
+    [{ ok: false, status: 403 }, "DuckDNS API error: 403"],
+    [{ ok: true, text: async () => "KO" }, "DuckDNS API returned an unsuccessful response"],
+  ])("should retry and throw when DuckDNS fails", async (response, message) => {
     const instanceId = "i-managed-instance";
 
     // GetParameter: instance-id
@@ -182,17 +171,11 @@ describe("DDNS Updater Lambda Handler", () => {
       ],
     });
 
-    // GetParameter: cloudflare-token (called by updateCloudflareRecord on each retry)
     mockSsmSend.mockResolvedValue({
-      Parameter: { Value: "cf-api-token" },
+      Parameter: { Value: "duckdns-token" },
     });
 
-    // Cloudflare API returns error on all retries
-    mockFetch.mockResolvedValue({
-      ok: false,
-      status: 403,
-      text: async () => "Forbidden",
-    });
+    mockFetch.mockResolvedValue(response);
 
     // Make setTimeout resolve immediately to speed up retries
     vi.spyOn(globalThis, "setTimeout").mockImplementation((fn: () => void) => {
@@ -204,7 +187,35 @@ describe("DDNS Updater Lambda Handler", () => {
 
     await expect(
       handler(createEvent(instanceId), mockContext),
-    ).rejects.toThrow("Cloudflare API error: 403");
+    ).rejects.toThrow(message);
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not expose the token when the request fails", async () => {
+    mockSsmSend
+      .mockResolvedValueOnce({ Parameter: { Value: "i-managed-instance" } })
+      .mockResolvedValue({ Parameter: { Value: "secret-token" } });
+    mockEc2Send.mockResolvedValue({
+      Reservations: [{ Instances: [{ PublicIpAddress: "203.0.113.42" }] }],
+    });
+    mockFetch.mockRejectedValue(new Error("request failed with secret-token"));
+    vi.spyOn(globalThis, "setTimeout").mockImplementation((fn: () => void) => {
+      fn();
+      return 0 as unknown as ReturnType<typeof setTimeout>;
+    });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const handler = await importHandler();
+
+    await expect(handler(createEvent("i-managed-instance"), mockContext))
+      .rejects.toThrow("DuckDNS request failed");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("secret-token");
+  });
+
+  it.each(["vpn.duckdns.org", "vpn,other"])("rejects invalid DuckDNS domain %s", async (domain) => {
+    process.env.DUCKDNS_DOMAIN = domain;
+    await expect(importHandler()).rejects.toThrow(
+      "DUCKDNS_DOMAIN must be a single DuckDNS subdomain label",
+    );
   });
 
   it("should throw when instance has no public IP", async () => {

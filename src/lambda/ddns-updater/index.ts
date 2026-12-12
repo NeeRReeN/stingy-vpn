@@ -14,25 +14,8 @@ type Ec2StateChangeEvent = EventBridgeEvent<
 
 interface EnvConfig {
   parameterStorePrefix: string;
-  cloudflareZoneId: string;
-  cloudflareRecordId: string;
+  duckdnsDomain: string;
   logLevel: "debug" | "info" | "warn" | "error";
-}
-
-interface CloudflareResponse<T> {
-  success: boolean;
-  errors: Array<{ code: number; message: string }>;
-  messages: string[];
-  result: T;
-}
-
-interface DnsRecord {
-  id: string;
-  type: string;
-  name: string;
-  content: string;
-  ttl: number;
-  proxied: boolean;
 }
 
 // Initialize AWS clients at module level
@@ -42,8 +25,7 @@ const ssmClient = new SSMClient({});
 // Load configuration
 function loadConfig(): EnvConfig {
   const parameterStorePrefix = process.env.PARAMETER_STORE_PREFIX;
-  const cloudflareZoneId = process.env.CLOUDFLARE_ZONE_ID;
-  const cloudflareRecordId = process.env.CLOUDFLARE_RECORD_ID;
+  const duckdnsDomain = process.env.DUCKDNS_DOMAIN;
   const validLogLevels: EnvConfig["logLevel"][] = [
     "debug",
     "info",
@@ -57,19 +39,20 @@ function loadConfig(): EnvConfig {
 
   const missing = [
     ...(!parameterStorePrefix ? ["PARAMETER_STORE_PREFIX"] : []),
-    ...(!cloudflareZoneId ? ["CLOUDFLARE_ZONE_ID"] : []),
-    ...(!cloudflareRecordId ? ["CLOUDFLARE_RECORD_ID"] : []),
+    ...(!duckdnsDomain ? ["DUCKDNS_DOMAIN"] : []),
   ];
   if (missing.length > 0) {
     throw new Error(
       `Missing required environment variables: ${missing.join(", ")}`,
     );
   }
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(duckdnsDomain!)) {
+    throw new Error("DUCKDNS_DOMAIN must be a single DuckDNS subdomain label");
+  }
 
   return {
     parameterStorePrefix: parameterStorePrefix!,
-    cloudflareZoneId: cloudflareZoneId!,
-    cloudflareRecordId: cloudflareRecordId!,
+    duckdnsDomain: duckdnsDomain!,
     logLevel,
   };
 }
@@ -138,68 +121,61 @@ async function getInstancePublicIp(instanceId: string): Promise<string> {
   return publicIp;
 }
 
-const CLOUDFLARE_TOKEN_TTL_MS = 5 * 60 * 1000;
-let cachedCloudflareApiToken: string | undefined;
-let cachedCloudflareApiTokenExpiresAt = 0;
+const DUCKDNS_TOKEN_TTL_MS = 5 * 60 * 1000;
+let cachedDuckdnsToken: string | undefined;
+let cachedDuckdnsTokenExpiresAt = 0;
 
-async function getCloudflareApiToken(): Promise<string> {
+async function getDuckdnsToken(): Promise<string> {
   const now = Date.now();
 
-  if (cachedCloudflareApiToken && now < cachedCloudflareApiTokenExpiresAt) {
-    return cachedCloudflareApiToken;
+  if (cachedDuckdnsToken && now < cachedDuckdnsTokenExpiresAt) {
+    return cachedDuckdnsToken;
   }
 
   const apiToken = await getParameter(
-    `${config.parameterStorePrefix}/cloudflare-token`,
+    `${config.parameterStorePrefix}/duckdns-token`,
   );
 
-  cachedCloudflareApiToken = apiToken;
-  cachedCloudflareApiTokenExpiresAt = now + CLOUDFLARE_TOKEN_TTL_MS;
+  cachedDuckdnsToken = apiToken;
+  cachedDuckdnsTokenExpiresAt = now + DUCKDNS_TOKEN_TTL_MS;
 
   return apiToken;
 }
 
-// Update Cloudflare DNS record
-async function updateCloudflareRecord(ip: string): Promise<DnsRecord> {
-  log("info", "Updating Cloudflare DNS record", {
-    zoneId: config.cloudflareZoneId,
-    recordId: config.cloudflareRecordId,
+async function updateDuckdnsRecord(ip: string): Promise<void> {
+  log("info", "Updating DuckDNS record", {
+    domain: config.duckdnsDomain,
     ip,
   });
 
-  const apiToken = await getCloudflareApiToken();
+  const apiToken = await getDuckdnsToken();
+  const url = new URL("https://www.duckdns.org/update");
+  url.search = new URLSearchParams({
+    domains: config.duckdnsDomain,
+    token: apiToken,
+    ip,
+  }).toString();
 
-  const url = `https://api.cloudflare.com/client/v4/zones/${config.cloudflareZoneId}/dns_records/${config.cloudflareRecordId}`;
-
-  const response = await fetch(url, {
-    method: "PATCH",
-    headers: {
-      Authorization: `Bearer ${apiToken}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      content: ip,
-    }),
-    signal: AbortSignal.timeout(10000),
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+  } catch {
+    // The request URL contains the token; never log the underlying error.
+    throw new Error("DuckDNS request failed");
+  }
 
   if (!response.ok) {
-    const errorBody = await response.text();
-    throw new Error(`Cloudflare API error: ${response.status} - ${errorBody}`);
+    throw new Error(`DuckDNS API error: ${response.status}`);
   }
 
-  const data = (await response.json()) as CloudflareResponse<DnsRecord>;
-
-  if (!data.success) {
-    throw new Error(`Cloudflare API failed: ${JSON.stringify(data.errors)}`);
+  if ((await response.text()).trim() !== "OK") {
+    throw new Error("DuckDNS API returned an unsuccessful response");
   }
 
-  log("info", "Cloudflare DNS record updated successfully", {
-    recordName: data.result.name,
-    content: data.result.content,
+  log("info", "DuckDNS record updated successfully", {
+    domain: config.duckdnsDomain,
+    ip,
   });
-
-  return data.result;
 }
 
 // Retry utility
@@ -274,8 +250,8 @@ export const handler = async (
       2000,
     );
 
-    // Update Cloudflare DNS record with retry
-    await withRetry(() => updateCloudflareRecord(publicIp), 3, 1000);
+    // Update DuckDNS record with retry
+    await withRetry(() => updateDuckdnsRecord(publicIp), 3, 1000);
 
     log("info", "DDNS update completed successfully", {
       instanceId,
