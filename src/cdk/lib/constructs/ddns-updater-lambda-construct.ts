@@ -5,11 +5,7 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
 
-import type { Environment } from "../../types.js";
-
 export interface DdnsUpdaterLambdaConstructProps {
-  /** Environment (dev/prod) */
-  readonly environment: Environment;
   /** Parameter Store prefix */
   readonly parameterStorePrefix: string;
   /** DuckDNS subdomain label (without .duckdns.org) */
@@ -30,11 +26,17 @@ export class DdnsUpdaterLambdaConstruct extends Construct {
   ) {
     super(scope, id);
 
-    const logLevel = props.environment === "prod" ? "info" : "debug";
+    const functionName = "stingy-vpn-ddns-updater";
+    const logGroup = new logs.LogGroup(this, "LogGroup", {
+      logGroupName: `/aws/lambda/${functionName}`,
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
 
     // Create Lambda function
     this.function = new lambdaNodejs.NodejsFunction(this, "Function", {
       entry: "src/lambda/ddns-updater/index.ts",
+      functionName,
       handler: "handler",
       runtime: lambda.Runtime.NODEJS_26_X,
       architecture: lambda.Architecture.ARM_64,
@@ -43,13 +45,13 @@ export class DdnsUpdaterLambdaConstruct extends Construct {
       environment: {
         PARAMETER_STORE_PREFIX: props.parameterStorePrefix,
         DUCKDNS_DOMAIN: props.duckdnsDomain,
-        LOG_LEVEL: logLevel,
+        LOG_LEVEL: "info",
       },
       bundling: {
-        minify: props.environment === "prod",
-        sourceMap: props.environment !== "prod",
+        minify: true,
+        sourceMap: false,
       },
-      logRetention: logs.RetentionDays.TWO_WEEKS,
+      logGroup,
     });
 
     // Grant Parameter Store permissions
