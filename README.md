@@ -61,11 +61,11 @@ See [wireguard/AGENTS.md](wireguard/AGENTS.md) for a description of each field.
 ### Step 3: Upload the server configuration to Parameter Store
 
 > [!NOTE]
-> Replace `<environment>` with the same value you will pass to `-c environment=` in Step 5 (e.g. `dev` or `prod`). The CDK stack reads from `/stingy-vpn/<environment>/wireguard-config`.
+> The CDK stack reads from `/stingy-vpn/wireguard-config`.
 
 ```bash
 aws ssm put-parameter \
-  --name "/stingy-vpn/<environment>/wireguard-config" \
+  --name "/stingy-vpn/wireguard-config" \
   --value "$(cat /tmp/wg0.conf)" \
   --type SecureString \
   --region <YOUR_REGION>
@@ -79,9 +79,9 @@ aws ssm put-parameter \
 Sign in at [DuckDNS](https://www.duckdns.org/), register a subdomain such as `your-vpn.duckdns.org`, and copy the account token. The CDK setting takes only the label (`your-vpn`), not the full hostname.
 
 > [!NOTE]
-> Use the same `<environment>` value and AWS region as in Step 3. Do not commit the token, put it in CDK context, or share it.
+> Use the same AWS region as in Step 3. Do not commit the token, put it in CDK context, or share it.
 
-In the AWS Systems Manager Parameter Store console, create a parameter named `/stingy-vpn/<environment>/duckdns-token`, select **SecureString**, and paste the token as its value. Update that parameter if the token changes; the Lambda caches it for up to five minutes.
+In the AWS Systems Manager Parameter Store console, create a parameter named `/stingy-vpn/duckdns-token`, select **SecureString**, and paste the token as its value. Update that parameter if the token changes; the Lambda caches it for up to five minutes.
 
 ### Step 5: Deploy the CDK stack
 
@@ -92,7 +92,6 @@ npm install
 npx cdk bootstrap -c duckdnsDomain=<YOUR_DUCKDNS_LABEL>
 
 npx cdk deploy \
-  -c environment=<environment> \
   -c duckdnsDomain=<YOUR_DUCKDNS_LABEL>
 ```
 
@@ -100,7 +99,7 @@ Use the same AWS account and region for Parameter Store, bootstrap and deploy. T
 
 ### Step 6: Launch the first instance and update DNS
 
-CDK does not create an initial instance. In the EC2 console, launch one Spot Instance from the stack's `LaunchTemplateId` output, selecting the stack's public subnet. Ensure it has a public IPv4 address. Once launched, set `/stingy-vpn/<environment>/instance-id` to its instance ID in Parameter Store (type `String`).
+CDK does not create an initial instance. In the EC2 console, launch one Spot Instance from the stack's `LaunchTemplateId` output, selecting the stack's public subnet. Ensure it has a public IPv4 address. Once launched, set `/stingy-vpn/instance-id` to its instance ID in Parameter Store (type `String`).
 
 The instance may reach `running` before its ID is stored, so explicitly invoke the stack's DDNS updater Lambda after it is running. In the Lambda console, select the function identified by the `DdnsUpdaterFunctionArn` stack output and use a test event with the actual instance ID:
 
@@ -158,7 +157,7 @@ Register a DuckDNS subdomain and store its token as above, redeploy with `duckdn
 3. Re-upload `wireguard-config` to Parameter Store (use `--overwrite`):
    ```bash
    aws ssm put-parameter \
-     --name "/stingy-vpn/<environment>/wireguard-config" \
+     --name "/stingy-vpn/wireguard-config" \
      --value "$(cat /tmp/wg0.conf)" \
      --type SecureString \
      --overwrite \

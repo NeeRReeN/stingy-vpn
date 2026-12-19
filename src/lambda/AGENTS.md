@@ -40,7 +40,7 @@ src/
 
 **Environment Variables**:
 
-- `PARAMETER_STORE_PREFIX`: Parameter Store prefix (e.g., `/stingy-vpn/prod`)
+- `PARAMETER_STORE_PREFIX`: Parameter Store prefix (e.g., `/stingy-vpn`)
 - `LAUNCH_TEMPLATE_ID`: EC2 Launch Template ID
 - `SUBNET_ID`: Subnet for the replacement instance
 
@@ -58,7 +58,7 @@ src/
 
 **Environment Variables**:
 
-- `PARAMETER_STORE_PREFIX`: Parameter Store prefix (e.g., `/stingy-vpn/dev`)
+- `PARAMETER_STORE_PREFIX`: Parameter Store prefix (e.g., `/stingy-vpn`)
 - `DUCKDNS_DOMAIN`: DuckDNS subdomain label without `.duckdns.org`
 - `LOG_LEVEL`: Log verbosity (optional, default: `info`)
 

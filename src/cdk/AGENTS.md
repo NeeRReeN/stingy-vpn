@@ -17,9 +17,11 @@ src/cdk/
 │   └── constructs/
 │       ├── index.ts                    # Re-exports all constructs
 │       ├── vpc-construct.ts            # VPC and security groups
+│       ├── ec2-construct.ts            # EC2 IAM role and launch template
+│       ├── parameter-store-construct.ts # Parameter Store parameters
+│       ├── events-construct.ts         # EventBridge rules
 │       ├── recovery-lambda-construct.ts    # Spot interruption recovery Lambda
 │       └── ddns-updater-lambda-construct.ts # DuckDNS updater Lambda
-└── types.ts                            # Shared types (Environment)
 ```
 
 ## Key Resources
@@ -48,3 +50,6 @@ src/cdk/
 
 - Design CDK Constructs to be reusable; place each Construct in the `constructs/` directory under a dedicated file
 - Props interfaces use `readonly` properties throughout
+- Keep `StingyVpnStack` limited to wiring Constructs together; define resources inside Constructs
+- Declare every stack parameter (including fixed ones) as a `const` at the top of `bin/app.ts` and pass it to the stack
+- Create Lambda log groups explicitly with `logs.LogGroup` (named `/aws/lambda/stingy-vpn-<function>`) and pass them via `logGroup`; do not use `logRetention`
