@@ -16,7 +16,7 @@ This file provides a project-wide overview for AI coding agents. Each subdirecto
                                    │
                                    ▼
                         ┌──────────────────────┐
-                        │   Cloudflare DDNS    │
+                        │      DuckDNS         │
                         │  (Fixed URL access)  │
                         └──────────────────────┘
 ```
@@ -28,7 +28,7 @@ This file provides a project-wide overview for AI coding agents. Each subdirecto
 - **Compute**: EC2 Spot Instances, Lambda
 - **Storage**: Parameter Store (configuration, secrets, instance ID)
 - **VPN**: WireGuard
-- **DNS**: Cloudflare DDNS (free tier)
+- **DNS**: DuckDNS
 
 ---
 
@@ -73,10 +73,10 @@ npm install
 npm run build
 
 # CDK bootstrap (first time only)
-npx cdk bootstrap
+npx cdk bootstrap -c duckdnsDomain=<YOUR_DUCKDNS_LABEL>
 
 # CDK deploy
-npx cdk deploy
+npx cdk deploy -c duckdnsDomain=<YOUR_DUCKDNS_LABEL>
 ```
 
 ### Development Commands
@@ -92,7 +92,7 @@ npm test
 npm run lint
 
 # Check CDK diff
-npx cdk diff
+npx cdk diff -c duckdnsDomain=<YOUR_DUCKDNS_LABEL>
 ```
 
 ---
@@ -121,7 +121,7 @@ Examples:
 
 - **Spot Instances**: Up to 90% off compared to on-demand
 - **t4g.nano/micro recommended**: WireGuard is lightweight, so these are sufficient
-- **Cloudflare free plan**: Free tier is adequate for DDNS
+- **DuckDNS**: Free dynamic DNS subdomain
 
 ## Future Enhancements
 

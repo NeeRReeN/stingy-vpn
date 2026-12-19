@@ -17,9 +17,11 @@ src/cdk/
 │   └── constructs/
 │       ├── index.ts                    # Re-exports all constructs
 │       ├── vpc-construct.ts            # VPC and security groups
+│       ├── ec2-construct.ts            # EC2 IAM role and launch template
+│       ├── parameter-store-construct.ts # Parameter Store parameters
+│       ├── events-construct.ts         # EventBridge rules
 │       ├── recovery-lambda-construct.ts    # Spot interruption recovery Lambda
-│       └── ddns-updater-lambda-construct.ts # Cloudflare DDNS updater Lambda
-└── types.ts                            # Shared types (Environment)
+│       └── ddns-updater-lambda-construct.ts # DuckDNS updater Lambda
 ```
 
 ## Key Resources
@@ -30,7 +32,7 @@ src/cdk/
 | --------------------- | ------------------------------------------- |
 | EC2 Spot Instance     | WireGuard server                            |
 | Lambda (Recovery)     | Recovery handling during spot interruption  |
-| Lambda (DDNS Updater) | Cloudflare DNS record updates               |
+| Lambda (DDNS Updater) | DuckDNS record updates                      |
 | Parameter Store       | Configuration, secrets, instance ID storage |
 | EventBridge           | Spot interruption event detection           |
 | IAM Roles             | Lambda execution permissions                |
@@ -42,9 +44,12 @@ src/cdk/
 3. Request a new spot instance
 4. WireGuard configuration is retrieved from Parameter Store via UserData script
 5. Update instance ID in Parameter Store
-6. DDNS Updater Lambda updates Cloudflare DNS
+6. EventBridge invokes the DDNS updater on the running event; it updates DuckDNS if the instance ID is already registered
 
 ## Coding Conventions
 
 - Design CDK Constructs to be reusable; place each Construct in the `constructs/` directory under a dedicated file
 - Props interfaces use `readonly` properties throughout
+- Keep `StingyVpnStack` limited to wiring Constructs together; define resources inside Constructs
+- Declare every stack parameter (including fixed ones) as a `const` at the top of `bin/app.ts` and pass it to the stack
+- Create Lambda log groups explicitly with `logs.LogGroup` (named `/aws/lambda/stingy-vpn-<function>`) and pass them via `logGroup`; do not use `logRetention`

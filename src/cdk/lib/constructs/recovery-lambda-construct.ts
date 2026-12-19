@@ -5,11 +5,7 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
 
-import type { Environment } from "../../types.js";
-
 export interface RecoveryLambdaConstructProps {
-  /** Environment (dev/prod) */
-  readonly environment: Environment;
   /** Parameter Store prefix */
   readonly parameterStorePrefix: string;
   /** Subnet ID for spot instance launch */
@@ -34,13 +30,19 @@ export class RecoveryLambdaConstruct extends Construct {
   ) {
     super(scope, id);
 
-    const logLevel = props.environment === "prod" ? "info" : "debug";
+    const functionName = "stingy-vpn-recovery";
+    const logGroup = new logs.LogGroup(this, "LogGroup", {
+      logGroupName: `/aws/lambda/${functionName}`,
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
     const instanceIdParameterName = `${props.parameterStorePrefix}/instance-id`;
     const instanceIdParameterArn = `arn:aws:ssm:${cdk.Stack.of(this).region}:${cdk.Stack.of(this).account}:parameter${instanceIdParameterName}`;
 
     // Create Lambda function
     this.function = new lambdaNodejs.NodejsFunction(this, "Function", {
       entry: "src/lambda/recovery/index.ts",
+      functionName,
       handler: "handler",
       runtime: lambda.Runtime.NODEJS_26_X,
       architecture: lambda.Architecture.ARM_64,
@@ -50,13 +52,13 @@ export class RecoveryLambdaConstruct extends Construct {
         PARAMETER_STORE_PREFIX: props.parameterStorePrefix,
         SUBNET_ID: props.subnetId,
         LAUNCH_TEMPLATE_ID: props.launchTemplateId,
-        LOG_LEVEL: logLevel,
+        LOG_LEVEL: "info",
       },
       bundling: {
-        minify: props.environment === "prod",
-        sourceMap: props.environment !== "prod",
+        minify: true,
+        sourceMap: false,
       },
-      logRetention: logs.RetentionDays.TWO_WEEKS,
+      logGroup,
     });
 
     // Grant Parameter Store permissions (instance-id + recovery-locks)

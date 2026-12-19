@@ -5,22 +5,16 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
 
-import type { Environment } from "../../types.js";
-
 export interface DdnsUpdaterLambdaConstructProps {
-  /** Environment (dev/prod) */
-  readonly environment: Environment;
   /** Parameter Store prefix */
   readonly parameterStorePrefix: string;
-  /** Cloudflare Zone ID */
-  readonly cloudflareZoneId: string;
-  /** Cloudflare DNS Record ID */
-  readonly cloudflareRecordId: string;
+  /** DuckDNS subdomain label (without .duckdns.org) */
+  readonly duckdnsDomain: string;
 }
 
 /**
  * DDNS Updater Lambda Construct
- * Updates Cloudflare DNS record with the new EC2 public IP
+ * Updates DuckDNS record with the new EC2 public IP
  */
 export class DdnsUpdaterLambdaConstruct extends Construct {
   public readonly function: lambda.Function;
@@ -32,11 +26,17 @@ export class DdnsUpdaterLambdaConstruct extends Construct {
   ) {
     super(scope, id);
 
-    const logLevel = props.environment === "prod" ? "info" : "debug";
+    const functionName = "stingy-vpn-ddns-updater";
+    const logGroup = new logs.LogGroup(this, "LogGroup", {
+      logGroupName: `/aws/lambda/${functionName}`,
+      retention: logs.RetentionDays.TWO_WEEKS,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
 
     // Create Lambda function
     this.function = new lambdaNodejs.NodejsFunction(this, "Function", {
       entry: "src/lambda/ddns-updater/index.ts",
+      functionName,
       handler: "handler",
       runtime: lambda.Runtime.NODEJS_26_X,
       architecture: lambda.Architecture.ARM_64,
@@ -44,27 +44,26 @@ export class DdnsUpdaterLambdaConstruct extends Construct {
       memorySize: 128,
       environment: {
         PARAMETER_STORE_PREFIX: props.parameterStorePrefix,
-        CLOUDFLARE_ZONE_ID: props.cloudflareZoneId,
-        CLOUDFLARE_RECORD_ID: props.cloudflareRecordId,
-        LOG_LEVEL: logLevel,
+        DUCKDNS_DOMAIN: props.duckdnsDomain,
+        LOG_LEVEL: "info",
       },
       bundling: {
-        minify: props.environment === "prod",
-        sourceMap: props.environment !== "prod",
+        minify: true,
+        sourceMap: false,
       },
-      logRetention: logs.RetentionDays.TWO_WEEKS,
+      logGroup,
     });
 
     // Grant Parameter Store permissions
     const stack = cdk.Stack.of(this);
     const instanceIdParameterArn = `arn:aws:ssm:${stack.region}:${stack.account}:parameter${props.parameterStorePrefix}/instance-id`;
-    const cloudflareTokenParameterArn = `arn:aws:ssm:${stack.region}:${stack.account}:parameter${props.parameterStorePrefix}/cloudflare-token`;
+    const duckdnsTokenParameterArn = `arn:aws:ssm:${stack.region}:${stack.account}:parameter${props.parameterStorePrefix}/duckdns-token`;
 
     this.function.addToRolePolicy(
       new iam.PolicyStatement({
         effect: iam.Effect.ALLOW,
         actions: ["ssm:GetParameter", "ssm:GetParameters"],
-        resources: [instanceIdParameterArn, cloudflareTokenParameterArn],
+        resources: [instanceIdParameterArn, duckdnsTokenParameterArn],
       }),
     );
 
