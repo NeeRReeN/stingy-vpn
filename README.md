@@ -144,10 +144,6 @@ wg-quick up wg0
 
 After a server IP change, a WireGuard client may retain the old resolved endpoint. Restart the tunnel or otherwise re-resolve its endpoint if it does not reconnect.
 
-### Migrating an existing deployment
-
-Register a DuckDNS subdomain and store its token as above, redeploy with `duckdnsDomain`, and update each client's endpoint. Once the deployed updater is using DuckDNS, invoke it for the currently managed, running instance as in Step 6. The old token is not read or deleted automatically; remove it from Parameter Store when no longer needed.
-
 ---
 
 ## Adding a New Client Device
