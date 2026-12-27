@@ -8,17 +8,11 @@ This file provides a project-wide overview for AI coding agents. Each subdirecto
 
 ### Architecture
 
-```
-┌──────────────┐         ┌──────────────────────┐         ┌──────────────┐
-│ Home Device  │◄───────►│  EC2 Spot Instance   │◄───────►│Mobile Device │
-│  (WireGuard) │  WireGuard   │  (WireGuard Server)  │  WireGuard   │  (WireGuard) │
-└──────────────┘         └───────────┬──────────┘         └──────────────┘
-                                   │
-                                   ▼
-                        ┌──────────────────────┐
-                        │      DuckDNS         │
-                        │  (Fixed URL access)  │
-                        └──────────────────────┘
+```mermaid
+flowchart LR
+  home["Home Device<br/>(WireGuard)"] <-->|WireGuard| ec2["EC2 Spot Instance<br/>(WireGuard Server)"]
+  ec2 <-->|WireGuard| mobile["Mobile Device<br/>(WireGuard)"]
+  ec2 --> duckdns["DuckDNS<br/>(Fixed URL access)"]
 ```
 
 ### Technology Stack
