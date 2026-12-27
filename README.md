@@ -12,6 +12,14 @@ The following tools must be installed on your local machine before getting start
 - [Node.js](https://nodejs.org/) (v26 or later)
 - [WireGuard tools](https://www.wireguard.com/install/) (`wg` command)
 
+Run the commands below from the repository root in the same Bash session. Stop if a command fails. Set the AWS region and use credentials for the same account throughout:
+
+```bash
+export AWS_REGION="<YOUR_REGION>"
+export AWS_DEFAULT_REGION="$AWS_REGION"
+aws sts get-caller-identity
+```
+
 ---
 
 ## Initial Deployment
@@ -50,11 +58,11 @@ cp wireguard/server/wg0.conf /tmp/wg0.conf
 
 Edit `/tmp/wg0.conf` — replace placeholders with actual values:
 
-| Placeholder                  | Replace with                       |
-| ---------------------------- | ---------------------------------- |
-| `<SERVER_PRIVATE_KEY>`       | Contents of `server_private.key`   |
-| `<HOME_DEVICE_PUBLIC_KEY>`   | Contents of `home_public.key`      |
-| `<MOBILE_DEVICE_PUBLIC_KEY>` | Contents of `mobile_public.key`    |
+| Placeholder                  | Replace with                     |
+| ---------------------------- | -------------------------------- |
+| `<SERVER_PRIVATE_KEY>`       | Contents of `server_private.key` |
+| `<HOME_DEVICE_PUBLIC_KEY>`   | Contents of `home_public.key`    |
+| `<MOBILE_DEVICE_PUBLIC_KEY>` | Contents of `mobile_public.key`  |
 
 See [wireguard/AGENTS.md](wireguard/AGENTS.md) for a description of each field.
 
@@ -66,9 +74,9 @@ See [wireguard/AGENTS.md](wireguard/AGENTS.md) for a description of each field.
 ```bash
 aws ssm put-parameter \
   --name "/stingy-vpn/wireguard-config" \
-  --value "$(cat /tmp/wg0.conf)" \
+  --value file:///tmp/wg0.conf \
   --type SecureString \
-  --region <YOUR_REGION>
+  --region "$AWS_REGION"
 ```
 
 > [!NOTE]
@@ -79,35 +87,116 @@ aws ssm put-parameter \
 Sign in at [DuckDNS](https://www.duckdns.org/), register a subdomain such as `your-vpn.duckdns.org`, and copy the account token. The CDK setting takes only the label (`your-vpn`), not the full hostname.
 
 > [!NOTE]
-> Use the same AWS region as in Step 3. Do not commit the token, put it in CDK context, or share it.
+> Do not commit the token, put it in CDK context, or share it. Avoid shell tracing (`set -x`) and AWS CLI debug logging while handling secrets.
 
-In the AWS Systems Manager Parameter Store console, create a parameter named `/stingy-vpn/duckdns-token`, select **SecureString**, and paste the token as its value. Update that parameter if the token changes; the Lambda caches it for up to five minutes.
+Enter the token at the prompt; it will not be echoed or placed in the command history or command arguments:
+
+```bash
+read -r -s -p "DuckDNS token: " DUCKDNS_TOKEN
+printf '\n'
+if [ -n "$DUCKDNS_TOKEN" ]; then
+  if printf '%s' "$DUCKDNS_TOKEN" | aws ssm put-parameter \
+    --name "/stingy-vpn/duckdns-token" \
+    --value file:///dev/stdin \
+    --type SecureString \
+    --overwrite \
+    --region "$AWS_REGION"; then
+    echo "DuckDNS token registered"
+  else
+    echo "DuckDNS token registration failed; do not continue" >&2
+  fi
+else
+  echo "DuckDNS token must not be empty; do not continue" >&2
+fi
+unset DUCKDNS_TOKEN
+```
+
+Check that the command succeeded before continuing. To update the token, repeat this step; the Lambda caches it for up to five minutes.
 
 ### Step 5: Deploy the CDK stack
 
 ```bash
 npm install
 
-# First time for this AWS account and region only
-npx cdk bootstrap -c duckdnsDomain=<YOUR_DUCKDNS_LABEL>
+# Use the DuckDNS label registered in Step 4 (without .duckdns.org).
+export DUCKDNS_DOMAIN="your-vpn"
 
-npx cdk deploy \
-  -c duckdnsDomain=<YOUR_DUCKDNS_LABEL>
+# First time for this AWS account and region only
+npx cdk bootstrap
+
+npx cdk deploy
 ```
 
-Use the same AWS account and region for Parameter Store, bootstrap and deploy. The `DUCKDNS_DOMAIN` environment variable can be used instead of the `duckdnsDomain` context.
+Use the same AWS account and region for Parameter Store, bootstrap and deploy.
 
 ### Step 6: Launch the first instance and update DNS
 
-CDK does not create an initial instance. In the EC2 console, launch one Spot Instance from the stack's `LaunchTemplateId` output, selecting the stack's public subnet. Ensure it has a public IPv4 address. Once launched, set `/stingy-vpn/instance-id` to its instance ID in Parameter Store (type `String`).
+CDK does not create an initial instance. Get the launch template, public subnet, and security group from the deployed stack:
 
-The instance may reach `running` before its ID is stored, so explicitly invoke the stack's DDNS updater Lambda after it is running. In the Lambda console, select the function identified by the `DdnsUpdaterFunctionArn` stack output and use a test event with the actual instance ID:
-
-```json
-{"detail":{"instance-id":"i-REPLACE_ME","state":"running"}}
+```bash
+STACK_NAME="StingyVpnStack"
+LAUNCH_TEMPLATE_ID=$(aws cloudformation describe-stacks \
+  --stack-name "$STACK_NAME" --region "$AWS_REGION" \
+  --query 'Stacks[0].Outputs[?OutputKey==`LaunchTemplateId`].OutputValue | [0]' \
+  --output text)
+SUBNET_ID=$(aws cloudformation list-stack-resources \
+  --stack-name "$STACK_NAME" --region "$AWS_REGION" \
+  --query 'StackResourceSummaries[?ResourceType==`AWS::EC2::Subnet`].PhysicalResourceId | [0]' \
+  --output text)
+SECURITY_GROUP_ID=$(aws cloudformation list-stack-resources \
+  --stack-name "$STACK_NAME" --region "$AWS_REGION" \
+  --query 'StackResourceSummaries[?ResourceType==`AWS::EC2::SecurityGroup`].PhysicalResourceId | [0]' \
+  --output text)
+printf 'Launch template: %s\nSubnet: %s\nSecurity group: %s\n' \
+  "$LAUNCH_TEMPLATE_ID" "$SUBNET_ID" "$SECURITY_GROUP_ID"
 ```
 
-Check the Lambda result and DuckDNS dashboard for the instance's public IPv4 address. An EventBridge `running` event normally updates DuckDNS for a replacement instance, but it can arrive before recovery has stored the new instance ID. If the record remains stale, repeat this manual invocation with the current managed instance ID.
+Check that all three IDs are present and are not `None`. The current stack has one subnet and one security group. If the stack layout changes, select its public subnet and WireGuard security group explicitly.
+
+Launch one Spot Instance using the template. The subnet and security group are specified on the network interface, which also enables a public IPv4 address:
+
+```bash
+INSTANCE_ID=$(aws ec2 run-instances \
+  --region "$AWS_REGION" \
+  --launch-template "LaunchTemplateId=$LAUNCH_TEMPLATE_ID" \
+  --network-interfaces "DeviceIndex=0,SubnetId=$SUBNET_ID,Groups=$SECURITY_GROUP_ID,AssociatePublicIpAddress=true" \
+  --count 1:1 \
+  --query 'Instances[0].InstanceId' --output text)
+echo "Instance ID: $INSTANCE_ID"
+```
+
+Check that an instance ID was returned before continuing. Do not repeat the launch command unless another instance is intended; each successful invocation creates a new instance.
+
+Register the instance ID and wait for the instance to enter the `running` state:
+
+```bash
+aws ssm put-parameter \
+  --name "/stingy-vpn/instance-id" \
+  --value "$INSTANCE_ID" \
+  --type String \
+  --overwrite \
+  --region "$AWS_REGION"
+
+aws ec2 wait instance-running \
+  --instance-ids "$INSTANCE_ID" \
+  --region "$AWS_REGION"
+```
+
+The instance may reach `running` before its ID is stored, so explicitly invoke the DDNS updater after the wait succeeds:
+
+```bash
+aws lambda invoke \
+  --region "$AWS_REGION" \
+  --function-name stingy-vpn-ddns-updater \
+  --cli-binary-format raw-in-base64-out \
+  --payload "{\"detail\":{\"instance-id\":\"$INSTANCE_ID\",\"state\":\"running\"}}" \
+  /tmp/stingy-vpn-ddns-result.json
+cat /tmp/stingy-vpn-ddns-result.json
+```
+
+Check the invocation output for `FunctionError` and inspect the response file; a successful invocation status alone does not mean the function succeeded. Check DuckDNS for the instance's public IPv4 address. An EventBridge `running` event normally updates DuckDNS for a replacement instance, but it can arrive before recovery has stored the new instance ID. If the record remains stale, set `INSTANCE_ID` to the current managed instance ID and repeat the invocation.
+
+The instance is not managed by the CloudFormation stack. Terminate it separately before `cdk destroy`; otherwise it may keep the stack's security group in use and prevent stack deletion.
 
 ### Step 7: Set up the client device configuration file
 
@@ -123,11 +212,11 @@ cp wireguard/client/mobile.example.conf wireguard/client/mobile.conf
 
 Edit the copied file — replace placeholders with actual values:
 
-| Placeholder               | Replace with                                                    |
-| ------------------------- | --------------------------------------------------------------- |
-| `<YOUR_PRIVATE_KEY>`      | Contents of `home_private.key` or `mobile_private.key`          |
-| `<SERVER_PUBLIC_KEY>`     | Contents of `server_public.key`                                 |
-| `your-vpn.duckdns.org`    | Your registered DuckDNS hostname                                |
+| Placeholder            | Replace with                                           |
+| ---------------------- | ------------------------------------------------------ |
+| `<YOUR_PRIVATE_KEY>`   | Contents of `home_private.key` or `mobile_private.key` |
+| `<SERVER_PUBLIC_KEY>`  | Contents of `server_public.key`                        |
+| `your-vpn.duckdns.org` | Your registered DuckDNS hostname                       |
 
 Install the configuration on the client device:
 
@@ -154,10 +243,10 @@ After a server IP change, a WireGuard client may retain the old resolved endpoin
    ```bash
    aws ssm put-parameter \
      --name "/stingy-vpn/wireguard-config" \
-     --value "$(cat /tmp/wg0.conf)" \
+     --value file:///tmp/wg0.conf \
      --type SecureString \
      --overwrite \
-     --region <YOUR_REGION>
+     --region "$AWS_REGION"
    ```
 4. The next EC2 instance replacement will automatically pick up the updated configuration. Manual termination does not trigger the Spot interruption recovery rule; plan a replacement explicitly if applying it sooner.
 5. Set up the client device configuration file (Step 7 above)
