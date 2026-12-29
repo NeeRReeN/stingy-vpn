@@ -53,7 +53,7 @@ DNS = 1.1.1.1
 
 [Peer]
 PublicKey = <SERVER_PUBLIC_KEY>
-Endpoint = your-domain.example.com:51820  # Cloudflare DDNS domain
+Endpoint = your-vpn.duckdns.org:51820  # DuckDNS hostname
 AllowedIPs = 10.0.0.0/24    # Route only VPN subnet through tunnel
 PersistentKeepalive = 25     # Required for NAT traversal
 ```

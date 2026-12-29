@@ -7,9 +7,7 @@ export interface VpcConstructProps {
   readonly vpcCidr: string;
   /** WireGuard UDP port */
   readonly wireguardPort: number;
-  /** Enable SSH access (TCP 22) */
-  readonly enableSsh?: boolean;
-  /** CIDR to allow SSH from (required when enableSsh is true) */
+  /** CIDR to allow SSH from (SSH is disabled when omitted) */
   readonly sshAllowCidr?: string;
 }
 
@@ -24,8 +22,6 @@ export class VpcConstruct extends Construct {
 
   constructor(scope: Construct, id: string, props: VpcConstructProps) {
     super(scope, id);
-
-    const enableSsh = props.enableSsh ?? false;
 
     // Create VPC with a single public subnet
     this.vpc = new ec2.Vpc(this, "Vpc", {
@@ -60,13 +56,8 @@ export class VpcConstruct extends Construct {
       "Allow WireGuard UDP traffic",
     );
 
-    // Allow SSH access if enabled (requires explicit CIDR)
-    if (enableSsh) {
-      if (!props.sshAllowCidr) {
-        throw new Error(
-          "sshAllowCidr is required when enableSsh is true",
-        );
-      }
+    // Allow SSH access only from an explicit CIDR
+    if (props.sshAllowCidr) {
       this.securityGroup.addIngressRule(
         ec2.Peer.ipv4(props.sshAllowCidr),
         ec2.Port.tcp(22),

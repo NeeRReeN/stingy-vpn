@@ -9,15 +9,23 @@ A low-cost VPN solution using AWS EC2 Spot Instances and WireGuard. For architec
 The following tools must be installed on your local machine before getting started:
 
 - [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/install-cliv2.html) (configured with appropriate credentials)
-- [Node.js](https://nodejs.org/) (v20 or later)
+- [Node.js](https://nodejs.org/) (v26 or later)
 - [WireGuard tools](https://www.wireguard.com/install/) (`wg` command)
+
+Run the commands below from the repository root in the same Bash session. Stop if a command fails. Set the AWS region and use credentials for the same account throughout:
+
+```bash
+export AWS_REGION="<YOUR_REGION>"
+export AWS_DEFAULT_REGION="$AWS_REGION"
+aws sts get-caller-identity
+```
 
 ---
 
 ## Initial Deployment
 
 > [!IMPORTANT]
-> Complete the steps in sequence. The Parameter Store entries in steps 3–4 must exist before `cdk deploy` launches an EC2 instance.
+> Complete the steps in sequence. CDK creates a launch template, but does not launch the initial EC2 instance. The Parameter Store entries in steps 3–4 must exist before launching it.
 
 ### Step 1: Generate WireGuard key pairs
 
@@ -38,7 +46,7 @@ wg genkey | tee mobile_private.key | wg pubkey > mobile_public.key
 ```
 
 > [!WARNING]
-> Keep key files only for the duration of this setup. Delete them after the configuration files are complete (see step 6).
+> Keep key files only for the duration of this setup. Delete them after the configuration files are complete (see step 7).
 
 ### Step 2: Create the server configuration file
 
@@ -50,60 +58,147 @@ cp wireguard/server/wg0.conf /tmp/wg0.conf
 
 Edit `/tmp/wg0.conf` — replace placeholders with actual values:
 
-| Placeholder                  | Replace with                       |
-| ---------------------------- | ---------------------------------- |
-| `<SERVER_PRIVATE_KEY>`       | Contents of `server_private.key`   |
-| `<HOME_DEVICE_PUBLIC_KEY>`   | Contents of `home_public.key`      |
-| `<MOBILE_DEVICE_PUBLIC_KEY>` | Contents of `mobile_public.key`    |
+| Placeholder                  | Replace with                     |
+| ---------------------------- | -------------------------------- |
+| `<SERVER_PRIVATE_KEY>`       | Contents of `server_private.key` |
+| `<HOME_DEVICE_PUBLIC_KEY>`   | Contents of `home_public.key`    |
+| `<MOBILE_DEVICE_PUBLIC_KEY>` | Contents of `mobile_public.key`  |
 
 See [wireguard/AGENTS.md](wireguard/AGENTS.md) for a description of each field.
 
 ### Step 3: Upload the server configuration to Parameter Store
 
 > [!NOTE]
-> Replace `<environment>` with the same value you will pass to `-c environment=` in Step 5 (e.g. `dev` or `prod`). The CDK stack reads from `/stingy-vpn/<environment>/wireguard-config`.
+> The CDK stack reads from `/stingy-vpn/wireguard-config`.
 
 ```bash
 aws ssm put-parameter \
-  --name "/stingy-vpn/<environment>/wireguard-config" \
-  --value "$(cat /tmp/wg0.conf)" \
+  --name "/stingy-vpn/wireguard-config" \
+  --value file:///tmp/wg0.conf \
   --type SecureString \
-  --region <YOUR_REGION>
+  --region "$AWS_REGION"
 ```
 
 > [!NOTE]
 > Use `--type SecureString` — this parameter contains the server private key.
 
-### Step 4: Upload the Cloudflare API token to Parameter Store
+### Step 4: Register a DuckDNS subdomain and upload its token
 
-Create a Cloudflare API token with **DNS Edit** permission for your zone, then upload it:
+Sign in at [DuckDNS](https://www.duckdns.org/), register a subdomain such as `your-vpn.duckdns.org`, and copy the account token. The CDK setting takes only the label (`your-vpn`), not the full hostname.
 
 > [!NOTE]
-> Use the same `<environment>` value as in Step 3. The CDK stack reads from `/stingy-vpn/<environment>/cloudflare-token`.
+> Do not commit the token, put it in CDK context, or share it. Avoid shell tracing (`set -x`) and AWS CLI debug logging while handling secrets.
+
+Enter the token at the prompt; it will not be echoed or placed in the command history or command arguments:
 
 ```bash
-aws ssm put-parameter \
-  --name "/stingy-vpn/<environment>/cloudflare-token" \
-  --value "<YOUR_CLOUDFLARE_API_TOKEN>" \
-  --type SecureString \
-  --region <YOUR_REGION>
+read -r -s -p "DuckDNS token: " DUCKDNS_TOKEN
+printf '\n'
+if [ -n "$DUCKDNS_TOKEN" ]; then
+  if printf '%s' "$DUCKDNS_TOKEN" | aws ssm put-parameter \
+    --name "/stingy-vpn/duckdns-token" \
+    --value file:///dev/stdin \
+    --type SecureString \
+    --overwrite \
+    --region "$AWS_REGION"; then
+    echo "DuckDNS token registered"
+  else
+    echo "DuckDNS token registration failed; do not continue" >&2
+  fi
+else
+  echo "DuckDNS token must not be empty; do not continue" >&2
+fi
+unset DUCKDNS_TOKEN
 ```
+
+Check that the command succeeded before continuing. To update the token, repeat this step; the Lambda caches it for up to five minutes.
 
 ### Step 5: Deploy the CDK stack
 
 ```bash
 npm install
 
-# First time only
+# Use the DuckDNS label registered in Step 4 (without .duckdns.org).
+export DUCKDNS_DOMAIN="your-vpn"
+
+# First time for this AWS account and region only
 npx cdk bootstrap
 
-npx cdk deploy \
-  -c environment=<environment> \
-  -c cloudflareZoneId=<YOUR_CLOUDFLARE_ZONE_ID> \
-  -c cloudflareRecordId=<YOUR_CLOUDFLARE_RECORD_ID>
+npx cdk deploy
 ```
 
-### Step 6: Set up the client device configuration file
+Use the same AWS account and region for Parameter Store, bootstrap and deploy.
+
+### Step 6: Launch the first instance and update DNS
+
+CDK does not create an initial instance. Get the launch template, public subnet, and security group from the deployed stack:
+
+```bash
+STACK_NAME="StingyVpnStack"
+LAUNCH_TEMPLATE_ID=$(aws cloudformation describe-stacks \
+  --stack-name "$STACK_NAME" --region "$AWS_REGION" \
+  --query 'Stacks[0].Outputs[?OutputKey==`LaunchTemplateId`].OutputValue | [0]' \
+  --output text)
+SUBNET_ID=$(aws cloudformation list-stack-resources \
+  --stack-name "$STACK_NAME" --region "$AWS_REGION" \
+  --query 'StackResourceSummaries[?ResourceType==`AWS::EC2::Subnet`].PhysicalResourceId | [0]' \
+  --output text)
+SECURITY_GROUP_ID=$(aws cloudformation list-stack-resources \
+  --stack-name "$STACK_NAME" --region "$AWS_REGION" \
+  --query 'StackResourceSummaries[?ResourceType==`AWS::EC2::SecurityGroup`].PhysicalResourceId | [0]' \
+  --output text)
+printf 'Launch template: %s\nSubnet: %s\nSecurity group: %s\n' \
+  "$LAUNCH_TEMPLATE_ID" "$SUBNET_ID" "$SECURITY_GROUP_ID"
+```
+
+Check that all three IDs are present and are not `None`. The current stack has one subnet and one security group. If the stack layout changes, select its public subnet and WireGuard security group explicitly.
+
+Launch one Spot Instance using the template. The subnet and security group are specified on the network interface, which also enables a public IPv4 address:
+
+```bash
+INSTANCE_ID=$(aws ec2 run-instances \
+  --region "$AWS_REGION" \
+  --launch-template "LaunchTemplateId=$LAUNCH_TEMPLATE_ID" \
+  --network-interfaces "DeviceIndex=0,SubnetId=$SUBNET_ID,Groups=$SECURITY_GROUP_ID,AssociatePublicIpAddress=true" \
+  --count 1:1 \
+  --query 'Instances[0].InstanceId' --output text)
+echo "Instance ID: $INSTANCE_ID"
+```
+
+Check that an instance ID was returned before continuing. Do not repeat the launch command unless another instance is intended; each successful invocation creates a new instance.
+
+Register the instance ID and wait for the instance to enter the `running` state:
+
+```bash
+aws ssm put-parameter \
+  --name "/stingy-vpn/instance-id" \
+  --value "$INSTANCE_ID" \
+  --type String \
+  --overwrite \
+  --region "$AWS_REGION"
+
+aws ec2 wait instance-running \
+  --instance-ids "$INSTANCE_ID" \
+  --region "$AWS_REGION"
+```
+
+The instance may reach `running` before its ID is stored, so explicitly invoke the DDNS updater after the wait succeeds:
+
+```bash
+aws lambda invoke \
+  --region "$AWS_REGION" \
+  --function-name stingy-vpn-ddns-updater \
+  --cli-binary-format raw-in-base64-out \
+  --payload "{\"detail\":{\"instance-id\":\"$INSTANCE_ID\",\"state\":\"running\"}}" \
+  /tmp/stingy-vpn-ddns-result.json
+cat /tmp/stingy-vpn-ddns-result.json
+```
+
+Check the invocation output for `FunctionError` and inspect the response file; a successful invocation status alone does not mean the function succeeded. Check DuckDNS for the instance's public IPv4 address. An EventBridge `running` event normally updates DuckDNS for a replacement instance, but it can arrive before recovery has stored the new instance ID. If the record remains stale, set `INSTANCE_ID` to the current managed instance ID and repeat the invocation.
+
+The instance is not managed by the CloudFormation stack. Terminate it separately before `cdk destroy`; otherwise it may keep the stack's security group in use and prevent stack deletion.
+
+### Step 7: Set up the client device configuration file
 
 Copy the appropriate example template:
 
@@ -117,11 +212,11 @@ cp wireguard/client/mobile.example.conf wireguard/client/mobile.conf
 
 Edit the copied file — replace placeholders with actual values:
 
-| Placeholder               | Replace with                                                    |
-| ------------------------- | --------------------------------------------------------------- |
-| `<YOUR_PRIVATE_KEY>`      | Contents of `home_private.key` or `mobile_private.key`          |
-| `<SERVER_PUBLIC_KEY>`     | Contents of `server_public.key`                                 |
-| `your-domain.example.com` | Your Cloudflare DDNS domain                                     |
+| Placeholder            | Replace with                                           |
+| ---------------------- | ------------------------------------------------------ |
+| `<YOUR_PRIVATE_KEY>`   | Contents of `home_private.key` or `mobile_private.key` |
+| `<SERVER_PUBLIC_KEY>`  | Contents of `server_public.key`                        |
+| `your-vpn.duckdns.org` | Your registered DuckDNS hostname                       |
 
 Install the configuration on the client device:
 
@@ -136,6 +231,8 @@ wg-quick up wg0
 > [!WARNING]
 > Delete all `*.key` files from your local machine after placing the configuration. Client `.conf` files are gitignored — do not commit them.
 
+After a server IP change, a WireGuard client may retain the old resolved endpoint. Restart the tunnel or otherwise re-resolve its endpoint if it does not reconnect.
+
 ---
 
 ## Adding a New Client Device
@@ -145,14 +242,14 @@ wg-quick up wg0
 3. Re-upload `wireguard-config` to Parameter Store (use `--overwrite`):
    ```bash
    aws ssm put-parameter \
-     --name "/stingy-vpn/<environment>/wireguard-config" \
-     --value "$(cat /tmp/wg0.conf)" \
+     --name "/stingy-vpn/wireguard-config" \
+     --value file:///tmp/wg0.conf \
      --type SecureString \
      --overwrite \
-     --region <YOUR_REGION>
+     --region "$AWS_REGION"
    ```
-4. The next EC2 instance replacement will automatically pick up the updated configuration. To apply immediately, terminate the current instance — Recovery Lambda will launch a new one.
-5. Set up the client device configuration file (Step 6 above)
+4. The next EC2 instance replacement will automatically pick up the updated configuration. Manual termination does not trigger the Spot interruption recovery rule; plan a replacement explicitly if applying it sooner.
+5. Set up the client device configuration file (Step 7 above)
 
 ---
 
@@ -180,7 +277,7 @@ sudo wg show wg0 transfer
 
 | Symptom             | Likely cause           | Resolution                                         |
 | ------------------- | ---------------------- | -------------------------------------------------- |
-| Connection timeout  | DDNS not updated       | Check the A record in Cloudflare dashboard         |
+| Connection timeout  | DDNS not updated       | Check DuckDNS and the updater Lambda logs          |
 | Handshake fails     | Key mismatch           | Verify all public/private key pairs are consistent |
 | NAT traversal fails | Keepalive not set      | Ensure `PersistentKeepalive = 25` in client config |
 | Cannot reach EC2    | Security group         | Confirm port 51820/UDP is allowed inbound          |

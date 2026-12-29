@@ -8,17 +8,11 @@ This file provides a project-wide overview for AI coding agents. Each subdirecto
 
 ### Architecture
 
-```
-┌──────────────┐         ┌──────────────────────┐         ┌──────────────┐
-│ Home Device  │◄───────►│  EC2 Spot Instance   │◄───────►│Mobile Device │
-│  (WireGuard) │  WireGuard   │  (WireGuard Server)  │  WireGuard   │  (WireGuard) │
-└──────────────┘         └───────────┬──────────┘         └──────────────┘
-                                   │
-                                   ▼
-                        ┌──────────────────────┐
-                        │   Cloudflare DDNS    │
-                        │  (Fixed URL access)  │
-                        └──────────────────────┘
+```mermaid
+flowchart LR
+  home["Home Device<br/>(WireGuard)"] <-->|WireGuard| ec2["EC2 Spot Instance<br/>(WireGuard Server)"]
+  ec2 <-->|WireGuard| mobile["Mobile Device<br/>(WireGuard)"]
+  ec2 --> duckdns["DuckDNS<br/>(Fixed URL access)"]
 ```
 
 ### Technology Stack
@@ -28,7 +22,7 @@ This file provides a project-wide overview for AI coding agents. Each subdirecto
 - **Compute**: EC2 Spot Instances, Lambda
 - **Storage**: Parameter Store (configuration, secrets, instance ID)
 - **VPN**: WireGuard
-- **DNS**: Cloudflare DDNS (free tier)
+- **DNS**: DuckDNS
 
 ---
 
@@ -73,10 +67,10 @@ npm install
 npm run build
 
 # CDK bootstrap (first time only)
-npx cdk bootstrap
+npx cdk bootstrap -c duckdnsDomain=<YOUR_DUCKDNS_LABEL>
 
 # CDK deploy
-npx cdk deploy
+npx cdk deploy -c duckdnsDomain=<YOUR_DUCKDNS_LABEL>
 ```
 
 ### Development Commands
@@ -92,7 +86,7 @@ npm test
 npm run lint
 
 # Check CDK diff
-npx cdk diff
+npx cdk diff -c duckdnsDomain=<YOUR_DUCKDNS_LABEL>
 ```
 
 ---
@@ -121,7 +115,7 @@ Examples:
 
 - **Spot Instances**: Up to 90% off compared to on-demand
 - **t4g.nano/micro recommended**: WireGuard is lightweight, so these are sufficient
-- **Cloudflare free plan**: Free tier is adequate for DDNS
+- **DuckDNS**: Free dynamic DNS subdomain
 
 ## Future Enhancements
 
