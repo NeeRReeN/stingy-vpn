@@ -6,3 +6,5 @@ dist/
 !src/cdk/bin/*.js
 cdk.out/
 .cdk.staging/
+**/*.key
+cdk.context.json
