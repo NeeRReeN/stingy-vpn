@@ -131,6 +131,9 @@ describe("Recovery Lambda Handler", () => {
     expect(mockSsmSend).toHaveBeenCalledTimes(3);
     // EC2: RunInstances + DescribeInstances
     expect(mockEc2Send).toHaveBeenCalledTimes(2);
+    expect(mockEc2Send.mock.calls[0][0].input.LaunchTemplate.Version).toBe(
+      "$Latest",
+    );
   });
 
   it("should throw when RunInstances fails", async () => {

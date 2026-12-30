@@ -129,6 +129,8 @@ async function launchNewSpotInstance(): Promise<string> {
   const command = new RunInstancesCommand({
     LaunchTemplate: {
       LaunchTemplateId: config.launchTemplateId,
+      // CloudFormation updates add versions without changing the default one
+      Version: "$Latest",
     },
     MinCount: 1,
     MaxCount: 1,
