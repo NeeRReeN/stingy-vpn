@@ -182,7 +182,7 @@ aws ec2 wait instance-running \
   --region "$AWS_REGION"
 ```
 
-The instance may reach `running` before its ID is stored, so explicitly invoke the DDNS updater after the wait succeeds:
+**Always invoke the DDNS updater manually after the wait succeeds.** The automatic invocation usually runs before the new ID is stored, logs `Ignoring unmanaged instance` and leaves DuckDNS unchanged. That log is expected for a manual launch and the event is not retried:
 
 ```bash
 aws lambda invoke \
@@ -194,7 +194,9 @@ aws lambda invoke \
 cat /tmp/stingy-vpn-ddns-result.json
 ```
 
-Check the invocation output for `FunctionError` and inspect the response file; a successful invocation status alone does not mean the function succeeded. Check DuckDNS for the instance's public IPv4 address. An EventBridge `running` event normally updates DuckDNS for a replacement instance, but it can arrive before recovery has stored the new instance ID. If the record remains stale, set `INSTANCE_ID` to the current managed instance ID and repeat the invocation.
+Check the invocation output for `FunctionError` and inspect the response file; a successful invocation status alone does not mean the function succeeded. Check DuckDNS for the instance's public IPv4 address.
+
+Replacement instances launched by the recovery Lambda normally update DuckDNS automatically. If the record remains stale, set `INSTANCE_ID` to the current managed instance ID and repeat the invocation.
 
 The instance is not managed by the CloudFormation stack. Terminate it separately before `cdk destroy`; otherwise it may keep the stack's security group in use and prevent stack deletion.
 

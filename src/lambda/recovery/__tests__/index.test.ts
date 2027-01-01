@@ -21,6 +21,7 @@ vi.mock("@aws-sdk/client-ssm", () => ({
 const TEST_ENV = {
   PARAMETER_STORE_PREFIX: "/stingy-vpn/test",
   SUBNET_ID: "subnet-12345",
+  SECURITY_GROUP_ID: "sg-12345",
   LAUNCH_TEMPLATE_ID: "lt-12345",
   LOG_LEVEL: "error", // suppress log output in tests
 };
@@ -73,6 +74,36 @@ describe("Recovery Lambda Handler", () => {
     const mod = await import("../index.js");
     return mod.handler;
   }
+
+  it("should log manual invocations without envelope fields", async () => {
+    process.env.LOG_LEVEL = "info";
+    const consoleLog = vi
+      .spyOn(console, "log")
+      .mockImplementation(() => {});
+    mockSsmSend.mockResolvedValueOnce({ Parameter: { Value: "initial" } });
+
+    const handler = await importHandler();
+    const { detail } = createEvent("i-interrupted");
+    await handler(
+      { detail } as ReturnType<typeof createEvent>,
+      mockContext,
+    );
+
+    expect(JSON.parse(consoleLog.mock.calls[0][0]).data).toMatchObject({
+      source: "manual",
+      eventId: null,
+    });
+    consoleLog.mockRestore();
+  });
+
+  it("should reject an event without detail", async () => {
+    const handler = await importHandler();
+
+    await expect(
+      handler({} as ReturnType<typeof createEvent>, mockContext),
+    ).rejects.toThrow("Event is missing detail.instance-id");
+    expect(mockSsmSend).not.toHaveBeenCalled();
+  });
 
   it("should ignore event when instance ID parameter is 'initial'", async () => {
     mockSsmSend.mockResolvedValueOnce({
@@ -134,6 +165,16 @@ describe("Recovery Lambda Handler", () => {
     expect(mockEc2Send.mock.calls[0][0].input.LaunchTemplate.Version).toBe(
       "$Latest",
     );
+    // A top-level SubnetId conflicts with the launch template's network interface
+    expect(mockEc2Send.mock.calls[0][0].input.SubnetId).toBeUndefined();
+    expect(mockEc2Send.mock.calls[0][0].input.NetworkInterfaces).toEqual([
+      {
+        DeviceIndex: 0,
+        SubnetId: "subnet-12345",
+        Groups: ["sg-12345"],
+        AssociatePublicIpAddress: true,
+      },
+    ]);
   });
 
   it("should throw when RunInstances fails", async () => {

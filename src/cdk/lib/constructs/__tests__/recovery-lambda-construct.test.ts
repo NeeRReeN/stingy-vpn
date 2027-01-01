@@ -14,6 +14,7 @@ function createTemplate(): Template {
   new RecoveryLambdaConstruct(stack, "Recovery", {
     parameterStorePrefix: "/stingy-vpn/test",
     subnetId: "subnet-12345678",
+    securityGroupId: "sg-12345678",
     launchTemplateId: "lt-12345678",
     ec2RoleArn: "arn:aws:iam::123456789012:role/vpn-ec2",
   });
@@ -30,6 +31,7 @@ describe("RecoveryLambdaConstruct", () => {
         Variables: Match.objectLike({
           PARAMETER_STORE_PREFIX: "/stingy-vpn/test",
           SUBNET_ID: "subnet-12345678",
+          SECURITY_GROUP_ID: "sg-12345678",
           LAUNCH_TEMPLATE_ID: "lt-12345678",
         }),
       },

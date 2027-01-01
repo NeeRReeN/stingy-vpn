@@ -43,6 +43,7 @@ src/
 - `PARAMETER_STORE_PREFIX`: Parameter Store prefix (e.g., `/stingy-vpn`)
 - `LAUNCH_TEMPLATE_ID`: EC2 Launch Template ID
 - `SUBNET_ID`: Subnet for the replacement instance
+- `SECURITY_GROUP_ID`: Security group for the replacement instance
 
 ### ddns-updater Function
 

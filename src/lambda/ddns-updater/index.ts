@@ -216,16 +216,23 @@ export const handler = async (
 ): Promise<void> => {
   log("info", "EC2 state change event received", {
     requestId: context.awsRequestId,
-    instanceId: event.detail["instance-id"],
-    state: event.detail.state,
+    // Manual invocations usually omit the EventBridge envelope fields
+    source: event.source ?? "manual",
+    eventId: event.id ?? null,
+    instanceId: event.detail?.["instance-id"] ?? null,
+    state: event.detail?.state ?? null,
   });
 
   try {
-    const instanceId = event.detail["instance-id"];
+    const instanceId = event.detail?.["instance-id"];
+    const state = event.detail?.state;
+    if (!instanceId || !state) {
+      throw new Error("Event is missing detail.instance-id or detail.state");
+    }
 
     // Only process running state
-    if (event.detail.state !== "running") {
-      log("info", "Ignoring non-running state", { state: event.detail.state });
+    if (state !== "running") {
+      log("info", "Ignoring non-running state", { state });
       return;
     }
 
