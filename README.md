@@ -350,6 +350,66 @@ sudo wg show wg0 transfer
 
 ---
 
+## Optional: Auto-Reconnect on macOS
+
+This is a convenience tool for a Mac that should stay connected, including after a reboot. The VPN works without it.
+
+| File                                                                   | Purpose                                                                                            |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| [`scripts/stingy-vpn.sh`](scripts/stingy-vpn.sh)                       | Connects and disconnects `wg0`, and pauses auto-reconnect                                          |
+| [`scripts/local.wg0-watchdog.plist`](scripts/local.wg0-watchdog.plist) | LaunchDaemon that pings the server at load and every 180 seconds, and reconnects if the ping fails |
+
+It assumes the following. Edit the files if your setup differs:
+
+- Bash 4 or later and WireGuard tools are installed with Homebrew under `/opt/homebrew` (Apple Silicon): `brew install bash wireguard-tools`. On Intel Macs the prefix is usually `/usr/local`.
+- The client configuration is at `/etc/wireguard/wg0.conf` ([Step 7](#step-7-set-up-the-client-device-configuration-file)).
+- The server's VPN address is `10.0.0.5`.
+
+> [!WARNING]
+> The daemon runs as root, and Homebrew files can normally be modified by your user account without a password. Software running as your user could therefore gain root access through them. Install this only if you accept that risk.
+
+### Install
+
+Run from the repository root. The installed files must be owned by root:
+
+```bash
+sudo mkdir -p /usr/local/bin
+sudo install -o root -g wheel -m 755 scripts/stingy-vpn.sh /usr/local/bin/stingy-vpn.sh
+sudo install -o root -g wheel -m 644 scripts/local.wg0-watchdog.plist /Library/LaunchDaemons/local.wg0-watchdog.plist
+sudo launchctl bootstrap system /Library/LaunchDaemons/local.wg0-watchdog.plist
+```
+
+To apply later changes, run `sudo launchctl bootout system/local.wg0-watchdog` first, then repeat the commands above.
+
+### Usage
+
+| Command             | Effect                                                           |
+| ------------------- | ---------------------------------------------------------------- |
+| `stingy-vpn.sh -u`  | Connect. Does nothing while paused                               |
+| `stingy-vpn.sh -d`  | Disconnect. The daemon reconnects at its next run unless paused  |
+| `stingy-vpn.sh -ds` | Pause auto-reconnect and disconnect. The pause survives a reboot |
+| `stingy-vpn.sh -us` | Resume auto-reconnect and connect                                |
+
+Check whether the daemon is loaded:
+
+```bash
+launchctl print system/local.wg0-watchdog >/dev/null 2>&1 && echo ON || echo OFF
+```
+
+`/var/log/wg0-watchdog.log` keeps only the output of the latest reconnect attempt.
+
+### Uninstall
+
+This leaves the current VPN connection as it is:
+
+```bash
+sudo launchctl bootout system/local.wg0-watchdog
+sudo rm -f /Library/LaunchDaemons/local.wg0-watchdog.plist /usr/local/bin/stingy-vpn.sh \
+  /var/db/stingy-vpn.paused /var/log/wg0-watchdog.log
+```
+
+---
+
 ## Troubleshooting
 
 | Symptom             | Likely cause           | Resolution                                         |
