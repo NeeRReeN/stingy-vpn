@@ -10,6 +10,8 @@ export interface RecoveryLambdaConstructProps {
   readonly parameterStorePrefix: string;
   /** Subnet ID for spot instance launch */
   readonly subnetId: string;
+  /** Security group ID for spot instance launch */
+  readonly securityGroupId: string;
   /** Launch template ID */
   readonly launchTemplateId: string;
   /** EC2 instance role ARN (for iam:PassRole restriction) */
@@ -51,6 +53,7 @@ export class RecoveryLambdaConstruct extends Construct {
       environment: {
         PARAMETER_STORE_PREFIX: props.parameterStorePrefix,
         SUBNET_ID: props.subnetId,
+        SECURITY_GROUP_ID: props.securityGroupId,
         LAUNCH_TEMPLATE_ID: props.launchTemplateId,
         LOG_LEVEL: "info",
       },

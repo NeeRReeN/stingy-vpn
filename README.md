@@ -158,7 +158,7 @@ Launch one Spot Instance using the template. The subnet and security group are s
 ```bash
 INSTANCE_ID=$(aws ec2 run-instances \
   --region "$AWS_REGION" \
-  --launch-template "LaunchTemplateId=$LAUNCH_TEMPLATE_ID" \
+  --launch-template "LaunchTemplateId=$LAUNCH_TEMPLATE_ID,Version=\$Latest" \
   --network-interfaces "DeviceIndex=0,SubnetId=$SUBNET_ID,Groups=$SECURITY_GROUP_ID,AssociatePublicIpAddress=true" \
   --count 1:1 \
   --query 'Instances[0].InstanceId' --output text)
@@ -182,7 +182,7 @@ aws ec2 wait instance-running \
   --region "$AWS_REGION"
 ```
 
-The instance may reach `running` before its ID is stored, so explicitly invoke the DDNS updater after the wait succeeds:
+**Always invoke the DDNS updater manually after the wait succeeds.** The automatic invocation usually runs before the new ID is stored, logs `Ignoring unmanaged instance` and leaves DuckDNS unchanged. That log is expected for a manual launch and the event is not retried:
 
 ```bash
 aws lambda invoke \
@@ -194,7 +194,9 @@ aws lambda invoke \
 cat /tmp/stingy-vpn-ddns-result.json
 ```
 
-Check the invocation output for `FunctionError` and inspect the response file; a successful invocation status alone does not mean the function succeeded. Check DuckDNS for the instance's public IPv4 address. An EventBridge `running` event normally updates DuckDNS for a replacement instance, but it can arrive before recovery has stored the new instance ID. If the record remains stale, set `INSTANCE_ID` to the current managed instance ID and repeat the invocation.
+Check the invocation output for `FunctionError` and inspect the response file; a successful invocation status alone does not mean the function succeeded. Check DuckDNS for the instance's public IPv4 address.
+
+Replacement instances launched by the recovery Lambda normally update DuckDNS automatically. If the record remains stale, set `INSTANCE_ID` to the current managed instance ID and repeat the invocation.
 
 The instance is not managed by the CloudFormation stack. Terminate it separately before `cdk destroy`; otherwise it may keep the stack's security group in use and prevent stack deletion.
 
@@ -235,6 +237,81 @@ After a server IP change, a WireGuard client may retain the old resolved endpoin
 
 ---
 
+## Redeploying and Replacing the Instance
+
+`cdk deploy` does not change a running instance. User data runs only on the first boot, so replace the instance to apply changes to the launch template (instance type, user data, AMI and so on). The VPN is unavailable until the new instance is ready.
+
+In a new Bash session, set the region and DuckDNS label again:
+
+```bash
+export AWS_REGION="<YOUR_REGION>"
+export AWS_DEFAULT_REGION="$AWS_REGION"
+export DUCKDNS_DOMAIN="your-vpn"
+```
+
+### Step 1: Deploy the changes
+
+```bash
+npx cdk diff
+npx cdk deploy
+```
+
+Continue only if the deploy succeeded.
+
+### Step 2: Terminate the current instance
+
+```bash
+OLD_INSTANCE_ID=$(aws ssm get-parameter \
+  --name "/stingy-vpn/instance-id" --region "$AWS_REGION" \
+  --query 'Parameter.Value' --output text)
+echo "Instance to terminate: $OLD_INSTANCE_ID"
+```
+
+Check the ID, then terminate it. Termination cannot be undone, and anything changed by hand on the instance is lost. Manual termination does not trigger the Spot interruption recovery rule, so no replacement is launched automatically.
+
+```bash
+aws ec2 terminate-instances \
+  --instance-ids "$OLD_INSTANCE_ID" --region "$AWS_REGION"
+aws ec2 wait instance-terminated \
+  --instance-ids "$OLD_INSTANCE_ID" --region "$AWS_REGION"
+```
+
+### Step 3: Launch a new instance
+
+Run all of [Initial Deployment Step 6](#step-6-launch-the-first-instance-and-update-dns) again. It launches from the latest launch template version, stores the new instance ID and updates DuckDNS.
+
+### Step 4: Verify the new instance
+
+Wait a few minutes, then connect with AWS Session Manager and run:
+
+```bash
+sudo cloud-init status --wait
+sudo wg show
+```
+
+`sudo wg show` should list `wg0` and its peers. Otherwise, check `/var/log/cloud-init-output.log`.
+
+Client configuration does not need to change. Restart the tunnel on each client so that it resolves the new IP address:
+
+```bash
+wg-quick down wg0
+wg-quick up wg0
+```
+
+To check for instances left running by mistake, list those launched from this launch template. Normally only the new instance appears:
+
+```bash
+LAUNCH_TEMPLATE_ID=$(aws ssm get-parameter \
+  --name "/stingy-vpn/launch-template-id" --region "$AWS_REGION" \
+  --query 'Parameter.Value' --output text)
+aws ec2 describe-instances --region "$AWS_REGION" \
+  --filters "Name=tag:aws:ec2launchtemplate:id,Values=$LAUNCH_TEMPLATE_ID" \
+  "Name=instance-state-name,Values=pending,running" \
+  --query 'Reservations[].Instances[].InstanceId' --output text
+```
+
+---
+
 ## Adding a New Client Device
 
 1. Generate a new client key pair (Step 1 above)
@@ -248,7 +325,7 @@ After a server IP change, a WireGuard client may retain the old resolved endpoin
      --overwrite \
      --region "$AWS_REGION"
    ```
-4. The next EC2 instance replacement will automatically pick up the updated configuration. Manual termination does not trigger the Spot interruption recovery rule; plan a replacement explicitly if applying it sooner.
+4. The next EC2 instance replacement will automatically pick up the updated configuration. Manual termination does not trigger the Spot interruption recovery rule; plan a replacement explicitly if applying it sooner (see [Redeploying and Replacing the Instance](#redeploying-and-replacing-the-instance); no deploy is needed for a configuration-only change).
 5. Set up the client device configuration file (Step 7 above)
 
 ---

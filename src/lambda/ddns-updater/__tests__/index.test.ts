@@ -74,6 +74,29 @@ describe("DDNS Updater Lambda Handler", () => {
     return mod.handler;
   }
 
+  it("should log manual invocations without envelope fields", async () => {
+    process.env.LOG_LEVEL = "info";
+    const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const handler = await importHandler();
+    const event = { detail: { "instance-id": "i-12345", state: "stopped" } };
+    await handler(event as ReturnType<typeof createEvent>, mockContext);
+
+    expect(JSON.parse(consoleLog.mock.calls[0][0]).data).toMatchObject({
+      source: "manual",
+      eventId: null,
+    });
+  });
+
+  it("should reject an event without detail", async () => {
+    const handler = await importHandler();
+
+    await expect(
+      handler({} as ReturnType<typeof createEvent>, mockContext),
+    ).rejects.toThrow("Event is missing detail.instance-id or detail.state");
+    expect(mockSsmSend).not.toHaveBeenCalled();
+  });
+
   it("should ignore non-running state events", async () => {
     const handler = await importHandler();
     await handler(createEvent("i-12345", "stopped"), mockContext);

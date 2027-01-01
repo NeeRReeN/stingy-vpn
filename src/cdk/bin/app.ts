@@ -1,5 +1,3 @@
-#!/usr/bin/env npx ts-node --esm
-
 import * as cdk from "aws-cdk-lib";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 

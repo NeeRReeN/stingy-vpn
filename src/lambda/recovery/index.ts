@@ -24,6 +24,7 @@ type SpotInterruptionEvent = EventBridgeEvent<
 interface EnvConfig {
   parameterStorePrefix: string;
   subnetId: string;
+  securityGroupId: string;
   launchTemplateId: string;
   logLevel: "debug" | "info" | "warn" | "error";
 }
@@ -36,6 +37,7 @@ const ssmClient = new SSMClient({});
 function loadConfig(): EnvConfig {
   const parameterStorePrefix = process.env.PARAMETER_STORE_PREFIX;
   const subnetId = process.env.SUBNET_ID;
+  const securityGroupId = process.env.SECURITY_GROUP_ID;
   const launchTemplateId = process.env.LAUNCH_TEMPLATE_ID;
   const validLogLevels: EnvConfig["logLevel"][] = [
     "debug",
@@ -51,6 +53,7 @@ function loadConfig(): EnvConfig {
   const missing = [
     ...(!parameterStorePrefix ? ["PARAMETER_STORE_PREFIX"] : []),
     ...(!subnetId ? ["SUBNET_ID"] : []),
+    ...(!securityGroupId ? ["SECURITY_GROUP_ID"] : []),
     ...(!launchTemplateId ? ["LAUNCH_TEMPLATE_ID"] : []),
   ];
   if (missing.length > 0) {
@@ -62,6 +65,7 @@ function loadConfig(): EnvConfig {
   return {
     parameterStorePrefix: parameterStorePrefix!,
     subnetId: subnetId!,
+    securityGroupId: securityGroupId!,
     launchTemplateId: launchTemplateId!,
     logLevel,
   };
@@ -129,10 +133,21 @@ async function launchNewSpotInstance(): Promise<string> {
   const command = new RunInstancesCommand({
     LaunchTemplate: {
       LaunchTemplateId: config.launchTemplateId,
+      // CloudFormation updates add versions without changing the default one
+      Version: "$Latest",
     },
     MinCount: 1,
     MaxCount: 1,
-    SubnetId: config.subnetId,
+    // The launch template defines a network interface, so the subnet must be set
+    // here rather than at the top level
+    NetworkInterfaces: [
+      {
+        DeviceIndex: 0,
+        SubnetId: config.subnetId,
+        Groups: [config.securityGroupId],
+        AssociatePublicIpAddress: true,
+      },
+    ],
     TagSpecifications: [
       {
         ResourceType: "instance",
@@ -205,15 +220,22 @@ export const handler = async (
 ): Promise<void> => {
   log("info", "Spot interruption event received", {
     requestId: context.awsRequestId,
-    instanceId: event.detail["instance-id"],
-    action: event.detail["instance-action"],
+    // Manual invocations usually omit the EventBridge envelope fields
+    source: event.source ?? "manual",
+    eventId: event.id ?? null,
+    instanceId: event.detail?.["instance-id"] ?? null,
+    action: event.detail?.["instance-action"] ?? null,
   });
 
-  const interruptedInstanceId = event.detail["instance-id"];
+  const interruptedInstanceId = event.detail?.["instance-id"];
   const recoveryLockParameterName = `${config.parameterStorePrefix}/recovery-locks/${interruptedInstanceId}`;
   let recoveryLockAcquired = false;
 
   try {
+    if (!interruptedInstanceId) {
+      throw new Error("Event is missing detail.instance-id");
+    }
+
     // Get current instance ID from Parameter Store
     const currentInstanceId = await getParameter(
       `${config.parameterStorePrefix}/instance-id`,

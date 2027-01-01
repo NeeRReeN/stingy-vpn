@@ -81,6 +81,7 @@ export class StingyVpnStack extends cdk.Stack {
     const recoveryLambda = new RecoveryLambdaConstruct(this, "RecoveryLambda", {
       parameterStorePrefix,
       subnetId: vpcConstruct.subnet.subnetId,
+      securityGroupId: vpcConstruct.securityGroup.securityGroupId,
       launchTemplateId: this.launchTemplate.launchTemplateId!,
       ec2RoleArn: ec2Construct.role.roleArn,
     });

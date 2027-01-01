@@ -49,6 +49,18 @@ describe("Ec2Construct", () => {
     template.resourceCountIs("AWS::EC2::Instance", 0);
   });
 
+  it("enables swap before installing packages", () => {
+    createTemplate().hasResourceProperties("AWS::EC2::LaunchTemplate", {
+      LaunchTemplateData: {
+        UserData: {
+          "Fn::Base64": Match.stringLikeRegexp(
+            "swapon /swapfile[\\s\\S]*dnf install -y wireguard-tools",
+          ),
+        },
+      },
+    });
+  });
+
   it("configures WireGuard from the supplied Parameter Store prefix", () => {
     const template = createTemplate();
 

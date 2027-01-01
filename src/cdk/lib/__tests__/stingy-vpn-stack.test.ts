@@ -47,6 +47,9 @@ describe("StingyVpnStack", () => {
         Variables: Match.objectLike({
           PARAMETER_STORE_PREFIX: "/stingy-vpn",
           SUBNET_ID: { Ref: subnetId },
+          SECURITY_GROUP_ID: {
+            "Fn::GetAtt": [template.getResourceId("AWS::EC2::SecurityGroup"), "GroupId"],
+          },
           LAUNCH_TEMPLATE_ID: { Ref: launchTemplateId },
         }),
       },
